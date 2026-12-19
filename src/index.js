@@ -312,58 +312,93 @@ export function apply(ctx, config) {
   //   ①标记注入成功后才置 consumed（失败留着，下次加载/下轮还能试）；
   //   ②重试窗口拉长到 10 分钟（120 次×5 秒），覆盖会话认领延迟。
   const QQ_STATE_FILE = join(homedir(), '.dsh', 'dsh-qq', 'session-state-3773898180.json')
+  // 12-19 修复：会话号会变（LeiBi 用 # 开新会话后键带 #N 后缀、id 换新），
+  // 旧逻辑认死「不带 # 的键」——# 开新会话后它仍返回旧 id，agent 查不到、
+  // 无限重试灌重复消息。新逻辑：读 gens 里记录的当前代，取对应的 #N 键；
+  // gens 缺就退回「带 # 的键里取最大 N」；再没有才用无 # 的键。
   const findSessionId = () => {
     try {
       const st = JSON.parse(readFileSync(QQ_STATE_FILE, 'utf8'))
       const sessions = st?.sessions ?? {}
-      const keys = Object.keys(sessions).filter((k) => k.includes('private:1399738780'))
-      if (keys.length === 0) return null
-      const plain = keys.find((k) => !k.includes('#'))
-      return sessions[plain ?? keys[0]] ?? null
+      const gens = st?.gens ?? {}
+      const plainKey = 'qq:3773898180:private:1399738780@iso'
+      const gen = Number(gens[plainKey])
+      if (Number.isFinite(gen) && gen > 0) {
+        const genKey = plainKey + '#' + gen
+        if (sessions[genKey]) return sessions[genKey]
+      }
+      const keyed = Object.keys(sessions)
+        .filter((k) => k.includes('private:1399738780') && k.includes('#'))
+        .map((k) => ({ k, n: Number(k.split('#')[1]) || 0 }))
+        .sort((a, b) => b.n - a.n)
+      if (keyed.length > 0) return sessions[keyed[0].k] ?? null
+      if (sessions[plainKey]) return sessions[plainKey]
+      return null
     } catch {
       return null
     }
   }
   // 注入一条消息到 QQ 私聊会话；onSuccess 在注入成功后调用（消费标记用）。
   // 返回 true 表示已排定注入尝试。
-  function scheduleInjection(wakeText, tag, onSuccess) {
+  // 12-19 修复：①失败也要收尾——连续失败到上限就消费标记+记错误，不再无限重发；
+  //   ②退避：前 12 次 5 秒一次（覆盖会话认领延迟），之后 30 秒一次；
+  //   ③ctx 失效（inactive context）直接放弃，不刷错误日志。
+  function scheduleInjection(wakeText, tag, onSuccess, onGiveUp) {
     let attempts = 0
+    const done = () => { try { onSuccess?.() } catch { /* ignore */ } }
+    const giveUp = (why) => {
+      opsLog(tag + ' GAVE UP: ' + why)
+      logger.warn(tag + ': ' + why)
+      try { onGiveUp?.(why) } catch { /* ignore */ }
+    }
     const tryInject = () => {
       attempts++
       try {
         const sid = findSessionId()
         const agent = sid ? ctx.agents?.get?.(sid) : null
-        opsLog(tag + ' try#' + attempts + ' sid=' + sid + ' agent=' + (agent ? 'yes' : 'no') + ' followup=' + (agent && typeof agent.followup === 'function'))
         if (agent && typeof agent.followup === 'function') {
           import('@deepseek-ai/dsh-llm').then(({ createUserMessage }) => {
             try {
               const msg = createUserMessage({ content: [{ type: 'text', text: wakeText }], source: { kind: 'user' } })
               agent.followup(msg)
-              opsLog(tag + ' INJECTED OK')
-              logger.info(`${tag} message injected into session`)
-              try { onSuccess?.() } catch { /* ignore */ }
+              opsLog(tag + ' INJECTED OK (try#' + attempts + ')')
+              logger.info(tag + ' message injected into session')
+              done()
             } catch (err) {
               opsLog(tag + ' inject FAILED: ' + (err?.message ?? err))
-              logger.warn(`${tag} injection failed: ${err?.message ?? err}`)
+              logger.warn(tag + ' injection failed: ' + (err?.message ?? err))
+              scheduleRetry()
             }
           }).catch((err) => {
             opsLog(tag + ' import FAILED: ' + (err?.message ?? err))
-            logger.warn(`${tag} injection import failed: ${err?.message ?? err}`)
+            logger.warn(tag + ' injection import failed: ' + (err?.message ?? err))
+            scheduleRetry()
           })
           return
         }
+        opsLog(tag + ' try#' + attempts + ' no live agent (sid=' + sid + ')')
       } catch (err) {
-        opsLog(tag + ' tryInject error: ' + (err?.message ?? err))
-        logger.warn(`${tag} tryInject error: ${err?.message ?? err}`)
+        const m = String(err?.message ?? err)
+        if (m.includes('inactive context')) {
+          giveUp('ctx inactive: ' + m)
+          return
+        }
+        opsLog(tag + ' tryInject error: ' + m)
+        logger.warn(tag + ' tryInject error: ' + m)
       }
-      if (attempts < 120) {
-        setTimeout(() => { try { tryInject() } catch { /* never crash host */ } }, 5000)
+      scheduleRetry()
+    }
+    const scheduleRetry = () => {
+      // 前 12 次（1 分钟）5 秒一次；之后 30 秒一次到第 52 次，最长约 20 分钟。
+      if (attempts < 12) {
+        setTimeout(() => { try { tryInject() } catch { /* never crash host */ } }, 5_000)
+      } else if (attempts < 52) {
+        setTimeout(() => { try { tryInject() } catch { /* never crash host */ } }, 30_000)
       } else {
-        opsLog(tag + ' GAVE UP after 120 attempts')
-        logger.warn(`${tag}: no live agent found after 10min; marker kept for next load`)
+        giveUp('no live agent after ' + attempts + ' attempts (~20min); marker consumed to stop re-injection')
       }
     }
-    setTimeout(() => { try { tryInject() } catch (err) { logger.warn(`${tag} timer failed: ${err?.message ?? err}`) } }, 5000)
+    setTimeout(() => { try { tryInject() } catch (err) { logger.warn(tag + ' timer failed: ' + (err?.message ?? err)) } }, 5000)
   }
 
   // 重启注入：complete 标记在 2 分钟窗口内才注入；注入成功后才消费。
@@ -375,9 +410,9 @@ export function apply(ctx, config) {
       '【来源：DSH 运维插件】重启脚本已完成：DSH 已被杀掉并重新拉起，' +
       '这条消息是插件在新进程里检测到完成标记后注入的唤醒消息。' +
       '请读一下重启日志的最新一轮，把结果汇报给 LeiBi。'
-    scheduleInjection(wakeText, 'restart wake-up', () => {
-      try { writeFileSync(MARKER_FILE, JSON.stringify({ ts: 0, consumed: true })) } catch { /* ignore */ }
-    })
+    scheduleInjection(wakeText, 'restart wake-up',
+      () => { try { writeFileSync(MARKER_FILE, JSON.stringify({ ts: 0, consumed: true })) } catch { /* ignore */ } },
+      () => { try { writeFileSync(MARKER_FILE, JSON.stringify({ ts: 0, consumed: true })) } catch { /* ignore */ } })
   }
 
   // 唤醒注入：wake.json（定时唤醒任务/事件触发器任务写），7 天内未读都注入；
@@ -396,18 +431,22 @@ export function apply(ctx, config) {
   // 12-19 修复：原来只在插件加载时读一次标记——睡醒但 DSH 没重启（进程一直活着、
   // 插件不重载）就没人读标记，唤醒消息漏注入（12-19 12:06 LeiBi 按回车唤醒实锤）。
   // 现在加一个每分钟轮询：标记有未读就注入。加载时那次照旧（覆盖重启场景）。
-  let wakePolling = false
+  // 12-19 修复：①注入在途（in-flight）期间不重复排定——旧逻辑 15 秒就放锁，
+  //   而注入重试要几分钟，标记又没消费，轮询每 60 秒就再排一单，同一事件灌十几条。
+  //   现在标记 ts 记入 wakeInFlightTs，只有消费掉（ts 变化）才允许排下一单。
+  //   ②放弃时消费标记，停止重发。
+  let wakeInFlightTs = null
   const pollWakeMarker = () => {
-    if (wakePolling) return
     const mark = peekWakeMarker()
-    if (!mark) return
-    wakePolling = true
+    if (!mark) { wakeInFlightTs = null; return }
+    if (wakeInFlightTs === mark.ts) return
+    wakeInFlightTs = mark.ts
     opsLog('wake poll: marker found ts=' + mark.ts)
-    logger.info(`wake marker found by poll (ts ${mark.ts}); scheduling injection`)
-    scheduleInjection(wakeInjectText(mark.ts), 'sleep wake-up (poll)', consumeWakeMarker)
-    // scheduleInjection 内部 5 秒后首次尝试、注入成功才消费；这里放开轮询锁，
-    // 让下一次轮询看到标记仍在（未消费）时不重复排定——用 consumed 时间判断：
-    setTimeout(() => { wakePolling = false }, 15_000)
+    logger.info('wake marker found by poll (ts ' + mark.ts + '); scheduling injection')
+    scheduleInjection(wakeInjectText(mark.ts), 'sleep wake-up (poll)', consumeWakeMarker, () => {
+      consumeWakeMarker()
+      wakeInFlightTs = null
+    })
   }
   const wakeTimer = setInterval(pollWakeMarker, 60_000)
   wakeTimer.unref?.()
@@ -415,7 +454,11 @@ export function apply(ctx, config) {
   const wakeMark = peekWakeMarker()
   if (wakeMark) {
     logger.info(`wake marker found (ts ${wakeMark.ts}); scheduling wake-up injection`)
-    scheduleInjection(wakeInjectText(wakeMark.ts), 'sleep wake-up', consumeWakeMarker)
+    wakeInFlightTs = wakeMark.ts
+    scheduleInjection(wakeInjectText(wakeMark.ts), 'sleep wake-up', consumeWakeMarker, () => {
+      consumeWakeMarker()
+      wakeInFlightTs = null
+    })
   }
 
   // --- 工具 1：restart_dsh 立即重启 ---------------------------------------

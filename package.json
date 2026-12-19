@@ -22,5 +22,5 @@
       "optional": false
     }
   },
-  "files": ["src", "cordis.patch.yml", "locale", "icon.svg", "README.md"]
+  "files": ["src", "scripts", "cordis.patch.yml", "locale", "icon.svg", "README.md"]
 }

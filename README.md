@@ -2,6 +2,12 @@
 
 DeepSeek Harness 运维插件：自重启 + 电脑休眠作息管理。
 
+## 安装
+
+1. 把本仓库放进 DSH profile 的 `node_modules`（或 `pnpm add` 到 profile），并在 `cordis.patch.yml` 里挂载（参考仓库内 `cordis.patch.yml` 片段）。
+2. 重启 DSH。插件自带三个脚本（`scripts/restart-dsh.ps1`、`scripts/sleep-guard.ps1`、`scripts/wake-marker.ps1`），首次使用时自动复制到 `C:\ai_workplace` 供计划任务调用，无需手动配置。
+3. `scripts/restart-dsh.ps1` 里的 DSH 可执行文件路径（`$exe`）按自己的安装位置改一下。
+
 ## 工具
 
 ### restart_dsh

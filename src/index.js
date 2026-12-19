@@ -18,20 +18,42 @@
 //       唤醒后要有标记表示「被唤醒了」，agent 读到就报一声）。
 //   本机休眠能力：S3 待机可用、hibernate 未启用。
 
-import { readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync, rmSync } from 'node:fs'
+import { readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync, rmSync, copyFileSync } from 'node:fs'
 import { execFile } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { join, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+// 脚本目录：优先用插件包内自带的 scripts/（开源一键可用），
+// 找不到就退回本机约定路径 C:\ai_workplace（老环境兼容）。
+const PLUGIN_DIR = dirname(dirname(fileURLToPath(import.meta.url)))
+const BUNDLED_SCRIPTS = join(PLUGIN_DIR, 'scripts')
+const LEGACY_SCRIPTS = 'C:\\ai_workplace'
+
+function resolveScript(name) {
+  const bundled = join(BUNDLED_SCRIPTS, name)
+  if (existsSync(bundled)) return bundled
+  const legacy = join(LEGACY_SCRIPTS, name)
+  if (existsSync(legacy)) return legacy
+  // 都没有：把包内脚本复制到 C:\ai_workplace 兜底（首次使用自动铺一份）。
+  try {
+    mkdirSync(LEGACY_SCRIPTS, { recursive: true })
+    copyFileSync(bundled, legacy)
+    return legacy
+  } catch {
+    return bundled
+  }
+}
 
 const MARKER_DIR = join(homedir(), '.dsh', 'media', 'restart')
 const MARKER_FILE = join(MARKER_DIR, 'complete.json')
-const SCRIPT = 'C:\\ai_workplace\\restart-dsh.ps1'
+const SCRIPT = resolveScript('restart-dsh.ps1')
 const TASK_NAME = 'DSHRestart'
 const SLEEP_TASK = 'DSHSleepSchedule'
 const WAKE_EVENT_TASK = 'DSHWakeEvent'
 const WAKE_FILE_TAG = 'wake-trigger'
-const WAKE_MARKER_SCRIPT = 'C:\\ai_workplace\\wake-marker.ps1'
+const WAKE_MARKER_SCRIPT = resolveScript('wake-marker.ps1')
 const WAKE_MARKER_DIR = join(homedir(), '.dsh', 'media', 'wake')
 const WAKE_MARKER_FILE = join(WAKE_MARKER_DIR, 'wake.json')
 // 唤醒标记有效期：7 天内都算未读（自查/插件加载读到就报信清掉）。
@@ -231,7 +253,7 @@ function wakeEventTaskXml() {
 //     12-19 修复：repeatDays 传空 = 守睡和唤醒都每天跑（原来唤醒任务只认
 //     repeatDays 里那几天，守睡任务却每天跑——周六睡了、唤醒不在周六，睡死）。
 const SLEEP_GUARD_TASK = 'DSHSleepGuard'
-const SLEEP_GUARD_SCRIPT = 'C:\\ai_workplace\\sleep-guard.ps1'
+const SLEEP_GUARD_SCRIPT = resolveScript('sleep-guard.ps1')
 
 async function applySleepSchedule({ sleepTime, wakeTime, repeatDays, idleMinutes }, logger) {
   const everyDay = !Array.isArray(repeatDays) || repeatDays.length === 0

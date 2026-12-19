@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Ops",
+    "description": "Self-restart DeepSeek Harness via Task Scheduler, plus an alarm-style computer sleep schedule (sleep at, wake at, repeat days).",
+    "detail": "README.md"
+  }
+}

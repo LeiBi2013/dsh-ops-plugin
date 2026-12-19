@@ -1,0 +1,26 @@
+{
+  "name": "dsh-ops-plugin",
+  "version": "0.2.0",
+  "type": "module",
+  "description": "DeepSeek Harness ops plugin: self-restart via Task Scheduler + computer sleep schedule (alarm-style).",
+  "keywords": ["dsh", "deepseek-harness", "restart", "sleep", "power-management", "ops", "schtasks", "powercfg"],
+  "author": "LeiBi",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-llm": ">=0.1.0-rc.6"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-llm": {
+      "optional": false
+    }
+  },
+  "files": ["src", "cordis.patch.yml", "locale", "icon.svg", "README.md"]
+}

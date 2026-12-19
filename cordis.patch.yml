@@ -1,0 +1,4 @@
+- insert:
+    - id: dsh-ops
+      name: 'dsh-ops-plugin'
+      config: {}

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "运维",
+    "description": "通过计划任务自重启 DeepSeek Harness，另带闹钟式电脑休眠区间（几点睡、几点醒、周几重复）。",
+    "detail": "README.md"
+  }
+}

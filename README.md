@@ -20,7 +20,7 @@ DeepSeek Harness 运维插件：自重启 + 电脑休眠作息管理。
 | repeatDays | 周几重复，0=周日 1=周一 ... 6=周六 |
 | idleMinutes | 空闲多少分钟自动睡，默认 30 |
 
-实现：powercfg 设空闲自动睡；计划任务（XML 导入，WakeToRun 唤醒触发器）到点唤醒。重复设置会覆盖旧安排。
+实现：到点起算，缓冲期（idleMinutes）内无键鼠操作才睡（守睡脚本查 GetLastInputInfo）；计划任务（XML 导入，WakeToRun 唤醒触发器）到点唤醒。repeatDays 传空数组=每天。重复设置会覆盖旧安排。
 
 ## 限制
 
@@ -30,4 +30,4 @@ DeepSeek Harness 运维插件：自重启 + 电脑休眠作息管理。
 ## 依赖
 
 - Windows（计划任务 schtasks、powercfg）。
-- 重启脚本 `restart-dsh.ps1`（需自备，路径在 src/index.js 的 SCRIPT 常量）。
+- 重启脚本 `restart-dsh.ps1`、守睡脚本 `sleep-guard.ps1`、唤醒标记脚本 `wake-marker.ps1`（需自备，路径在 src/index.js 的常量里）。

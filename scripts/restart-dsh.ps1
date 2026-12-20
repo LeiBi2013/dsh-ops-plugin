@@ -19,7 +19,7 @@ $workdir = "C:\Users\MLTZ\AppData\Local\Programs\DeepSeek Harness"
 $log = "C:\ai_workplace\restart-dsh.log"
 $traceFile = "C:\Users\MLTZ\.dsh\media\onebot\qq-trace.jsonl"
 $userQQ = "1399738780"
-$nick = "LeiBi"
+$nick = "用户"
 $step = "init"
 
 function Log($msg) {
@@ -60,6 +60,14 @@ $step = "pre-launch-wait"
 Log "STEP: pre-launch wait 5s"
 Start-Sleep -Seconds 5
 Log "Waiting done. Launching DSH (workdir=$workdir)..."
+
+# 2026-12-20 one-shot hook: append model/selection to QQ session (minicpm-o).
+$hook = "C:\AIs\minicpm\set-session-model.mjs"
+$nodeHook = "C:\Users\MLTZ\.workbuddy\binaries\node\versions\22.23.4-6\node.exe"
+if ((Test-Path $hook) -and (Test-Path $nodeHook)) {
+  try { $ho = & $nodeHook $hook 2>&1 | Out-String; Log "hook set-session-model: $($ho.Trim())" } catch { Log "hook err: $($_.Exception.Message)" }
+}
+
 
 # 2026-12-18: guard against UTF-8 BOM in desktop package.json.
 # A PowerShell-written manifest (ConvertTo-Json / Set-Content -Encoding UTF8 on

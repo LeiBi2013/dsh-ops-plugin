@@ -409,7 +409,7 @@ export function apply(ctx, config) {
     const wakeText =
       '【来源：DSH 运维插件】重启脚本已完成：DSH 已被杀掉并重新拉起，' +
       '这条消息是插件在新进程里检测到完成标记后注入的唤醒消息。' +
-      '请读一下重启日志的最新一轮，把结果汇报给 LeiBi。'
+      '请读一下重启日志的最新一轮，把结果汇报给用户。'
     scheduleInjection(wakeText, 'restart wake-up',
       () => { try { writeFileSync(MARKER_FILE, JSON.stringify({ ts: 0, consumed: true })) } catch { /* ignore */ } },
       () => { try { writeFileSync(MARKER_FILE, JSON.stringify({ ts: 0, consumed: true })) } catch { /* ignore */ } })
@@ -426,7 +426,7 @@ export function apply(ctx, config) {
     return '【来源：DSH 运维插件】电脑在 ' +
       `${when.getFullYear()}-${pad(when.getMonth() + 1)}-${pad(when.getDate())} ${pad(when.getHours())}:${pad(when.getMinutes())}` +
       ' 被唤醒（唤醒触发器检测到睡眠恢复并写了标记），这条消息是插件读到标记后注入的。' +
-      '请把这个情况汇报给 LeiBi，然后继续干活。'
+      '请把这个情况汇报给用户，然后继续干活。'
   }
   // 12-19 修复：原来只在插件加载时读一次标记——睡醒但 DSH 没重启（进程一直活着、
   // 插件不重载）就没人读标记，唤醒消息漏注入（12-19 12:06 LeiBi 按回车唤醒实锤）。
